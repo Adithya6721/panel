@@ -4,7 +4,7 @@ import {delay, paint} from "@bokehjs/core/util/defer"
 import {isArray, isBoolean, isFunction, isString, isNumber} from "@bokehjs/core/util/types"
 import {ModelEvent} from "@bokehjs/core/bokeh_events"
 import type {StyleSheetLike} from "@bokehjs/core/dom"
-import {div} from "@bokehjs/core/dom"
+import {div, input} from "@bokehjs/core/dom"
 import {Enum} from "@bokehjs/core/kinds"
 import type * as p from "@bokehjs/core/properties"
 import {Model} from "@bokehjs/model"
@@ -370,6 +370,26 @@ function apply_editor_spec(tab_column: any, editor: any): void {
   }
 }
 
+function inlineCheckbox(cell: any): HTMLInputElement {
+  const {editable, title} = cell.getColumn().getDefinition()
+  const checkbox = input({
+    type: "checkbox", checked: cell.getValue() === true, disabled: !editable(cell),
+  })
+  checkbox.setAttribute("aria-label", title)
+  checkbox.addEventListener("change", () => {
+    if (!editable(cell)) {
+      checkbox.checked = cell.getValue() === true
+      return
+    }
+    const focused = checkbox.matches(":focus")
+    cell.setValue(checkbox.checked)
+    if (focused) {
+      cell.getElement().firstElementChild?.focus({preventScroll: true})
+    }
+  })
+  return checkbox
+}
+
 const nestedEditor = function(cell: any, editorParams: any) {
   //cell - the cell component for the editable cell
 
@@ -490,7 +510,7 @@ export class DataTabulatorView extends HTMLBoxView {
   override connect_signals(): void {
     super.connect_signals()
     const {
-      configuration, layout, columns, groupby, visible, download,
+      configuration, layout, columns, groupby, visible, download, editable,
       children, expanded, cell_styles, hidden_columns, page_size,
       page, max_page, frozen_rows, movable_columns, sorters, theme_classes,
     } = this.model.properties
@@ -502,6 +522,26 @@ export class DataTabulatorView extends HTMLBoxView {
     this.on_change(columns, () => {
       this.tabulator.setColumns(this.getColumns())
       this.setHidden()
+    })
+
+    this.on_change(editable, () => {
+      if (!this.tabulator?.initialized) {
+        return
+      }
+      for (const [field, definition] of this.columns) {
+        if (definition.formatter !== inlineCheckbox) {
+          continue
+        }
+        const column = this.tabulator.getColumn(field)
+        if (column) {
+          for (const cell of column.getCells()) {
+            const checkbox = cell.getElement().firstElementChild
+            if (checkbox instanceof HTMLInputElement) {
+              checkbox.disabled = !definition.editable(cell)
+            }
+          }
+        }
+      }
     })
 
     this.on_change(download, () => {
@@ -1363,6 +1403,15 @@ export class DataTabulatorView extends HTMLBoxView {
           tab_column.headerFilter = tab_column.editor
           tab_column.headerFilterParams = tab_column.editorParams
         }
+      }
+      const editor_params = tab_column.editorParams
+      if (
+        tab_column.sorter === "boolean" && tab_column.editor === "tickCross" &&
+        editor_params?.inline === true && !editor_params.tristate &&
+        !("trueValue" in editor_params) && !("falseValue" in editor_params)
+      ) {
+        tab_column.formatter = inlineCheckbox
+        tab_column.editor = false
       }
       for (const sort of this.model.sorters) {
         if (tab_column.field === sort.field) {

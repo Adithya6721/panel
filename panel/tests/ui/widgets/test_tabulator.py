@@ -859,6 +859,51 @@ def test_tabulator_editors_bokeh_checkbox(page, df_mixed):
     assert input.get_attribute('value') == "true"
 
 
+def test_tabulator_editors_inline_tickcross(page):
+    widget = Tabulator(
+        pd.DataFrame({'bool': [False, True]}), selectable='checkbox',
+        editors={'bool': {'type': 'tickCross', 'inline': True}}, formatters={'bool': 'tickCross'},
+    )
+    edits = []
+    widget.on_edit(lambda event: edits.append((event.column, event.row, event.old, event.value)))
+    serve_component(page, widget)
+
+    checkboxes = page.locator('.tabulator-cell[tabulator-field="bool"] input[type="checkbox"]')
+    expect(checkboxes).to_have_count(2)
+    expect(checkboxes.first).not_to_be_checked()
+    expect(checkboxes.last).to_be_checked()
+
+    checkboxes.first.click()
+    expect(checkboxes.first).to_be_checked()
+    expect(checkboxes.first).to_be_focused()
+    wait_until(lambda: edits == [('bool', 0, False, True)] and bool(widget.value.at[0, 'bool']), page)
+    assert widget.selection == []
+
+    checkboxes.first.click()
+    expect(checkboxes.first).not_to_be_checked()
+    wait_until(lambda: len(edits) == 2 and not widget.value.at[0, 'bool'], page)
+    assert edits[-1] == ('bool', 0, True, False)
+
+
+def test_tabulator_editors_inline_tickcross_editable(page):
+    df = pd.DataFrame({'bool': [False], 'read_only': [True]})
+    widget = Tabulator(
+        df, editors={col: {'type': 'tickCross', 'inline': True} for col in df},
+        editables={'read_only': False}, disabled=True,
+    )
+    serve_component(page, widget)
+
+    checkbox = page.locator('.tabulator-cell[tabulator-field="bool"] input[type="checkbox"]')
+    read_only = page.locator('.tabulator-cell[tabulator-field="read_only"] input[type="checkbox"]')
+    expect(checkbox).to_be_disabled()
+    expect(read_only).to_be_disabled()
+    widget.disabled = False
+    expect(checkbox).to_be_enabled()
+    expect(read_only).to_be_disabled()
+    widget.disabled = True
+    expect(checkbox).to_be_disabled()
+
+
 def test_tabulator_editors_bokeh_date(page, df_mixed):
     widget = Tabulator(df_mixed, editors={'date': DateEditor()})
 
